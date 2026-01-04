@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>멜로우 뮤직 플레이어</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #f3f4f6;
+            color: #1f2937;
+            font-family: 'Noto Sans KR', sans-serif;
+            /* 화면 중앙 정렬을 위한 설정 */
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden; 
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+
+        .disk-spin {
+            animation: spin 8s linear infinite;
+        }
+        
+        .disk-paused {
+            animation-play-state: paused;
+        }
+
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: #10b981; 
+            cursor: pointer;
+            margin-top: -5px;
+            box-shadow: 0 0 0 2px #fff, 0 2px 4px rgba(0,0,0,0.1);
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #e5e7eb;
+            border-radius: 2px;
+        }
+
+        .toggle-checkbox:checked {
+            right: 0;
+            border-color: #10b981;
+        }
+        .toggle-checkbox:checked + .toggle-label {
+            background-color: #10b981;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 메인 컨테이너 (85% 너비와 높이 강제 설정) -->
+    <div class="bg-white rounded-[2rem] shadow-2xl overflow-hidden flex flex-col md:flex-row" style="width: 85vw; height: 85vh;">
+        
+        <!-- 왼쪽 패널: 플레이어 컨트롤 -->
+        <div class="w-full md:w-5/12 bg-gradient-to-br from-emerald-50 to-teal-100 relative flex flex-col p-6 md:p-8 justify-between overflow-y-auto">
+            
+            <!-- 헤더 -->
+            <div class="text-center z-10 mt-2 flex-shrink-0">
+                <h1 class="text-xs font-bold text-emerald-600 tracking-[0.2em] uppercase mb-1">Mellow Player</h1>
+            </div>
+
+            <!-- 앨범 아트 -->
+            <div class="flex-shrink-0 my-4 flex justify-center relative flex-grow flex items-center">
+                <!-- 유튜브 플레이어 (숨김 처리하지만 DOM에는 존재해야 함) -->
+                <div id="youtube-placeholder" class="absolute top-0 left-0 w-px h-px opacity-0 pointer-events-none"></div>
+
+                <!-- 반응형 크기 조절 (h-full 대신 max-h 사용) -->
+                <div class="aspect-square h-48 md:h-auto md:w-3/4 md:max-w-[300px] bg-white rounded-full flex items-center justify-center shadow-2xl shadow-emerald-100 relative overflow-hidden border-8 border-white/80">
+                    <div id="cover-art" class="w-full h-full rounded-full bg-gradient-to-tr from-gray-100 to-gray-200 flex items-center justify-center disk-paused relative">
+                        <div class="absolute inset-0 border-[1px] border-gray-300 rounded-full opacity-50 transform scale-90"></div>
+                        <div class="absolute inset-0 border-[1px] border-gray-300 rounded-full opacity-50 transform scale-75"></div>
+                        <i class="fas fa-music text-5xl text-gray-300"></i>
+                        <div class="absolute w-14 h-14 bg-white rounded-full shadow-inner flex items-center justify-center">
+                            <div class="w-4 h-4 bg-emerald-400 rounded-full"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 곡 정보 -->
+            <div class="text-center mb-6 px-2 flex-shrink-0">
+                <h2 id="track-title" class="text-xl md:text-2xl font-bold truncate text-gray-800 drop-shadow-sm">재생할 곡을 선택하세요</h2>
+                <span id="track-type" class="inline-block mt-2 px-3 py-1 text-xs font-medium bg-white/60 text-gray-500 rounded-full backdrop-blur-sm">-</span>
+            </div>
+
+            <!-- 컨트롤러 영역 -->
+            <div class="bg-white/60 backdrop-blur-md rounded-2xl p-5 shadow-sm border border-white/50 flex-shrink-0">
+                <!-- 시간 제한 설정 -->
+                <div class="mb-5 pb-4 border-b border-gray-200/50">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-bold text-gray-600 flex items-center gap-1">
+                            <i class="fas fa-stopwatch text-emerald-500"></i> 미리듣기 제한
+                        </span>
+                        <div class="relative inline-block w-10 align-middle select-none">
+                            <input type="checkbox" name="toggle" id="limit-toggle" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer border-gray-300 transition-all duration-300 left-0 top-0"/>
+                            <label for="limit-toggle" class="toggle-label block overflow-hidden h-5 rounded-full bg-gray-300 cursor-pointer"></label>
+                        </div>
+                    </div>
+                    
+                    <div id="limit-controls" class="hidden opacity-0 transition-all duration-300">
+                        <div class="flex items-center gap-2 mb-2 justify-between">
+                            <div class="flex items-center gap-2">
+                                <input type="number" id="limit-seconds" value="60" min="1" class="w-16 bg-white border border-gray-200 rounded-lg px-2 py-1 text-center text-sm focus:outline-none focus:border-emerald-500 font-bold text-gray-700">
+                                <span class="text-xs text-gray-500">초 재생 후</span>
+                            </div>
+                            <span class="text-[10px] text-gray-400">OFF시 제한 없음</span>
+                        </div>
+                        <div class="flex gap-2">
+                            <label class="flex-1 cursor-pointer group">
+                                <input type="radio" name="limit-action" value="next" checked class="peer hidden">
+                                <div class="text-xs py-1.5 text-center rounded-lg border border-gray-200 text-gray-500 peer-checked:bg-emerald-500 peer-checked:text-white peer-checked:border-emerald-500 transition group-hover:bg-gray-50">
+                                    <i class="fas fa-step-forward mr-1"></i>다음 곡
+                                </div>
+                            </label>
+                            <label class="flex-1 cursor-pointer group">
+                                <input type="radio" name="limit-action" value="stop" class="peer hidden">
+                                <div class="text-xs py-1.5 text-center rounded-lg border border-gray-200 text-gray-500 peer-checked:bg-red-500 peer-checked:text-white peer-checked:border-red-500 transition group-hover:bg-gray-50">
+                                    <i class="fas fa-stop mr-1"></i>정지
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 프로그레스 바 -->
+                <div class="flex items-center justify-between text-[10px] font-bold text-gray-400 mb-2">
+                    <span id="current-time">0:00</span>
+                    <span id="duration">0:00</span>
+                </div>
+                <input type="range" id="progress-bar" value="0" min="0" max="100" class="w-full mb-6">
+
+                <!-- 재생 버튼 -->
+                <div class="flex items-center justify-center gap-8 mb-4">
+                    <button id="btn-prev" class="w-10 h-10 rounded-full text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition flex items-center justify-center"><i class="fas fa-step-backward fa-lg"></i></button>
+                    <button id="btn-play" class="w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white shadow-lg shadow-emerald-200 transition transform hover:scale-105 active:scale-95 flex items-center justify-center">
+                        <i class="fas fa-play fa-lg pl-1"></i>
+                    </button>
+                    <button id="btn-next" class="w-10 h-10 rounded-full text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition flex items-center justify-center"><i class="fas fa-step-forward fa-lg"></i></button>
+                </div>
+                
+                <!-- 볼륨 -->
+                <div class="flex items-center gap-3 justify-center">
+                    <i class="fas fa-volume-down text-gray-400 text-xs"></i>
+                    <input type="range" id="volume-slider" min="0" max="100" value="80" class="w-20 h-1 bg-gray-300 rounded-lg appearance-none cursor-pointer">
+                    <i class="fas fa-volume-up text-gray-400 text-xs"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- 오른쪽 패널: 플레이리스트 및 업로드 -->
+        <div class="w-full md:w-7/12 bg-white flex flex-col h-full border-l border-gray-100">
+            <!-- 탭 메뉴 (상단) -->
+            <div class="flex border-b border-gray-100 flex-shrink-0">
+                <button class="flex-1 py-4 text-sm font-bold text-emerald-600 border-b-2 border-emerald-500 bg-emerald-50/30 transition hover:bg-emerald-50" onclick="switchTab('playlist')" id="tab-btn-playlist">
+                    <i class="fas fa-list mr-2"></i>플레이리스트
+                </button>
+                <button class="flex-1 py-4 text-sm font-medium text-gray-400 hover:text-gray-600 transition hover:bg-gray-50" onclick="switchTab('add')" id="tab-btn-add">
+                    <i class="fas fa-plus mr-2"></i>음악 추가
+                </button>
+            </div>
+
+            <!-- 콘텐츠 영역 -->
+            <div class="flex-1 overflow-y-auto p-0 bg-white relative scroll-smooth custom-scrollbar">
+                
+                <!-- 플레이리스트 -->
+                <div id="tab-playlist" class="h-full">
+                    <ul id="playlist-ul" class="divide-y divide-gray-50">
+                        <div class="flex flex-col items-center justify-center h-full text-gray-300 min-h-[300px]">
+                            <div class="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mb-4">
+                                <i class="fas fa-music text-3xl opacity-30"></i>
+                            </div>
+                            <p class="text-sm">재생목록이 비어있습니다.</p>
+                            <button onclick="switchTab('add')" class="mt-3 px-4 py-2 bg-emerald-50 text-emerald-600 rounded-full text-xs font-bold hover:bg-emerald-100 transition">
+                                곡 추가하러 가기
+                            </button>
+                        </div>
+                    </ul>
+                </div>
+
+                <!-- 음악 추가 -->
+                <div id="tab-add" class="hidden p-8 space-y-8 h-full">
+                    <!-- 로컬 파일 -->
+                    <div class="bg-gray-50 p-6 rounded-2xl border border-gray-100 transition hover:shadow-md hover:border-emerald-100 group">
+                        <h3 class="text-sm font-bold text-gray-700 mb-4 flex items-center">
+                            <div class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center mr-2">
+                                <i class="fas fa-folder-open"></i>
+                            </div>
+                            PC에서 파일 가져오기
+                        </h3>
+                        <label class="block w-full cursor-pointer bg-white group-hover:bg-emerald-50/50 text-center py-8 rounded-xl text-sm text-gray-500 hover:text-emerald-600 transition border-2 border-dashed border-gray-200 group-hover:border-emerald-300">
+                            <input type="file" id="file-input" accept="audio/*" multiple class="hidden">
+                            <i class="fas fa-cloud-upload-alt text-3xl mb-2 block text-gray-300 group-hover:text-emerald-400"></i>
+                            <span class="font-bold">파일 선택</span> (MP3 등)
+                        </label>
+                    </div>
+
+                    <!-- 유튜브 링크 -->
+                    <div class="bg-gray-50 p-6 rounded-2xl border border-gray-100 transition hover:shadow-md hover:border-red-100 group">
+                        <h3 class="text-sm font-bold text-gray-700 mb-4 flex items-center">
+                            <div class="w-8 h-8 rounded-lg bg-red-100 text-red-500 flex items-center justify-center mr-2">
+                                <i class="fab fa-youtube"></i>
+                            </div>
+                            유튜브 오디오 가져오기
+                        </h3>
+                        <div class="flex gap-2">
+                            <input type="text" id="youtube-input" placeholder="유튜브 링크(URL) 붙여넣기" class="flex-1 bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-700 focus:outline-none focus:border-red-400 focus:ring-1 focus:ring-red-400 transition">
+                            <button id="btn-add-youtube" class="bg-gray-800 hover:bg-gray-700 text-white px-6 py-2 rounded-xl text-sm font-bold transition shadow-lg shadow-gray-200 whitespace-nowrap">
+                                추가
+                            </button>
+                        </div>
+                        <p class="text-xs text-gray-400 mt-3 flex items-center text-gray-500">
+                            <i class="fas fa-exclamation-circle mr-1 text-red-400"></i>
+                            재생 시 실제 제목을 자동으로 불러옵니다.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 오디오 태그 -->
+    <audio id="audio-player"></audio>
+
+    <script>
+        // --- 상태 변수 ---
+        let playlist = [];
+        let currentIndex = 0;
+        let isPlaying = false;
+        let isDragging = false;
+        let updateTimer = null;
+        let ytPlayer = null; 
+        let isYouTubeReady = false;
+
+        // 시간 제한 설정
+        let isLimitEnabled = false;
+        let limitSeconds = 60;
+        let limitAction = 'next';
+        let limitTriggered = false;
+
+        // --- DOM ---
+        const audioPlayer = document.getElementById('audio-player');
+        const trackTitle = document.getElementById('track-title');
+        const trackType = document.getElementById('track-type');
+        const coverArt = document.getElementById('cover-art');
+        const playlistUl = document.getElementById('playlist-ul');
+        const btnPlay = document.getElementById('btn-play');
+        const btnPrev = document.getElementById('btn-prev');
+        const btnNext = document.getElementById('btn-next');
+        const progressBar = document.getElementById('progress-bar');
+        const currentTimeEl = document.getElementById('current-time');
+        const durationEl = document.getElementById('duration');
+        const volumeSlider = document.getElementById('volume-slider');
+        const btnAddYoutube = document.getElementById('btn-add-youtube');
+        const youtubeInput = document.getElementById('youtube-input');
+        const fileInput = document.getElementById('file-input');
+
+        const limitToggle = document.getElementById('limit-toggle');
+        const limitControls = document.getElementById('limit-controls');
+        const limitInput = document.getElementById('limit-seconds');
+        const limitRadios = document.getElementsByName('limit-action');
+
+        // --- 유튜브 API ---
+        const tag = document.createElement('script');
+        tag.src = "https://www.youtube.com/iframe_api";
+        const firstScriptTag = document.getElementsByTagName('script')[0];
+        firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+        function onYouTubeIframeAPIReady() {
+            ytPlayer = new YT.Player('youtube-placeholder', {
+                height: '100%', 
+                width: '100%',
+                playerVars: { 
+                    'playsinline': 1, 
+                    'controls': 0, 
+                    'disablekb': 1,
+                    'origin': window.location.origin 
+                },
+                events: {
+                    'onReady': onPlayerReady,
+                    'onStateChange': onPlayerStateChange,
+                    'onError': onPlayerError
+                }
+            });
+        }
+
+        function onPlayerReady(event) {
+            isYouTubeReady = true;
+            if(ytPlayer && ytPlayer.setVolume) {
+                ytPlayer.setVolume(volumeSlider.value);
+            }
+        }
+
+        function onPlayerStateChange(event) {
+            if (event.data === 0) playNext();
+            
+            if (event.data === 1 || event.data === 3) {
+                const videoData = ytPlayer.getVideoData();
+                if (videoData && videoData.title) {
+                    const currentTrack = playlist[currentIndex];
+                    if (currentTrack && currentTrack.type === 'youtube' && currentTrack.title.startsWith('YouTube Track')) {
+                        currentTrack.title = videoData.title;
+                        trackTitle.textContent = videoData.title;
+                        renderPlaylist(); 
+                    }
+                }
+
+                if (event.data === 1) {
+                    isPlaying = true;
+                    updatePlayButton();
+                    startProgressLoop();
+                    coverArt.classList.remove('disk-paused');
+                    coverArt.classList.add('disk-spin');
+                }
+            }
+            
+            if (event.data === 2) { 
+                isPlaying = false;
+                updatePlayButton();
+                stopProgressLoop();
+                coverArt.classList.add('disk-paused');
+            }
+        }
+
+        function onPlayerError(event) {
+            console.error("Youtube Error Code:", event.data);
+            if (playlist.length > 1) {
+                setTimeout(playNext, 1000);
+            } else {
+                isPlaying = false;
+                updatePlayButton();
+                alert("재생할 수 없는 영상입니다. (소스 제한 또는 네트워크 오류)");
+            }
+        }
+
+        // --- 설정 이벤트 ---
+        limitToggle.addEventListener('change', (e) => {
+            isLimitEnabled = e.target.checked;
+            if (isLimitEnabled) {
+                limitControls.classList.remove('hidden');
+                setTimeout(() => limitControls.classList.remove('opacity-0'), 10);
+            } else {
+                limitControls.classList.add('opacity-0');
+                setTimeout(() => limitControls.classList.add('hidden'), 300);
+            }
+            limitTriggered = false;
+        });
+
+        limitInput.addEventListener('change', (e) => {
+            let val = parseInt(e.target.value);
+            if (val < 1) val = 1; 
+            limitSeconds = val;
+            e.target.value = val;
+            limitTriggered = false;
+        });
+
+        limitRadios.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                limitAction = e.target.value;
+                limitTriggered = false;
+            });
+        });
+
+        // --- 로컬 오디오 ---
+        audioPlayer.addEventListener('ended', playNext);
+        audioPlayer.addEventListener('play', () => {
+            isPlaying = true;
+            updatePlayButton();
+            startProgressLoop();
+            coverArt.classList.remove('disk-paused');
+            coverArt.classList.add('disk-spin');
+        });
+        audioPlayer.addEventListener('pause', () => {
+            isPlaying = false;
+            updatePlayButton();
+            stopProgressLoop();
+            coverArt.classList.add('disk-paused');
+        });
+        audioPlayer.addEventListener('timeupdate', () => {
+            if (!isDragging && getCurrentTrack()?.type === 'file') {
+                const current = audioPlayer.currentTime;
+                checkTimeLimit(current);
+                updateUIProgress(current, audioPlayer.duration);
+            }
+        });
+        audioPlayer.addEventListener('loadedmetadata', () => {
+            if(getCurrentTrack()?.type === 'file') {
+                durationEl.textContent = formatTime(audioPlayer.duration);
+            }
+        });
+
+        // --- 플레이어 로직 ---
+        function getCurrentTrack() {
+            return playlist[currentIndex] || null;
+        }
+
+        function loadTrack(index) {
+            if (index < 0 || index >= playlist.length) return;
+            
+            pauseAll();
+            limitTriggered = false;
+            currentIndex = index;
+            const track = playlist[index];
+            
+            trackTitle.textContent = track.title;
+            trackType.textContent = track.type === 'file' ? 'Local Audio' : 'YouTube';
+            
+            renderPlaylist();
+
+            if (track.type === 'file') {
+                audioPlayer.src = URL.createObjectURL(track.file);
+                audioPlayer.load();
+                if(isYouTubeReady && ytPlayer.stopVideo) ytPlayer.stopVideo();
+            } else if (track.type === 'youtube') {
+                if (isYouTubeReady) {
+                    ytPlayer.loadVideoById(track.id);
+                }
+                audioPlayer.pause();
+            }
+        }
+
+        function playTrack() {
+            const track = getCurrentTrack();
+            if (!track) return;
+            if (track.type === 'file') audioPlayer.play().catch(e => console.log(e));
+            else if (track.type === 'youtube' && isYouTubeReady) ytPlayer.playVideo();
+        }
+
+        function pauseAll() {
+            audioPlayer.pause();
+            if (isYouTubeReady && ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+            isPlaying = false;
+            updatePlayButton();
+        }
+
+        function togglePlay() {
+            if (playlist.length === 0) return;
+            isPlaying ? pauseTrack() : playTrack();
+        }
+
+        function pauseTrack() {
+            const track = getCurrentTrack();
+            if (!track) return;
+            if (track.type === 'file') audioPlayer.pause();
+            else if (track.type === 'youtube') ytPlayer.pauseVideo();
+        }
+
+        function playNext() {
+            if (playlist.length === 0) return;
+            let nextIndex = currentIndex + 1;
+            if (nextIndex >= playlist.length) nextIndex = 0;
+            loadTrack(nextIndex);
+            setTimeout(() => {
+                const track = getCurrentTrack();
+                if (track.type === 'file') playTrack();
+            }, 500); 
+        }
+
+        function playPrev() {
+            if (playlist.length === 0) return;
+            let prevIndex = currentIndex - 1;
+            if (prevIndex < 0) prevIndex = playlist.length - 1;
+            loadTrack(prevIndex);
+            setTimeout(() => {
+                const track = getCurrentTrack();
+                if (track.type === 'file') playTrack();
+            }, 500);
+        }
+
+        function checkTimeLimit(currentSeconds) {
+            if (!isLimitEnabled || limitTriggered) return;
+            if (currentSeconds >= limitSeconds) {
+                limitTriggered = true;
+                if (limitAction === 'next') playNext();
+                else pauseAll();
+            }
+        }
+
+        // --- 진행바 UI ---
+        function startProgressLoop() {
+            if (updateTimer) clearInterval(updateTimer);
+            updateTimer = setInterval(() => {
+                const track = getCurrentTrack();
+                if (!track) return;
+
+                if (track.type === 'youtube' && isYouTubeReady && !isDragging) {
+                    const current = ytPlayer.getCurrentTime();
+                    const duration = ytPlayer.getDuration();
+                    checkTimeLimit(current);
+                    updateUIProgress(current, duration);
+                }
+            }, 500);
+        }
+
+        function stopProgressLoop() {
+            if (updateTimer) clearInterval(updateTimer);
+        }
+
+        function updateUIProgress(current, duration) {
+            if (!duration) return;
+            const percent = (current / duration) * 100;
+            progressBar.value = percent;
+            currentTimeEl.textContent = formatTime(current);
+            durationEl.textContent = formatTime(duration);
+            
+            const val = (progressBar.value - progressBar.min) / (progressBar.max - progressBar.min) * 100;
+            progressBar.style.background = `linear-gradient(to right, #10b981 0%, #10b981 ${val}%, #e5e7eb ${val}%, #e5e7eb 100%)`;
+        }
+
+        function formatTime(seconds) {
+            if (!seconds || isNaN(seconds)) return "0:00";
+            const min = Math.floor(seconds / 60);
+            const sec = Math.floor(seconds % 60);
+            return `${min}:${sec < 10 ? '0' : ''}${sec}`;
+        }
+
+        // --- 이벤트 핸들러 ---
+        progressBar.addEventListener('input', () => { isDragging = true; });
+        progressBar.addEventListener('change', () => {
+            isDragging = false;
+            limitTriggered = false; 
+            const track = getCurrentTrack();
+            if (!track) return;
+            
+            const percent = progressBar.value;
+            if (track.type === 'file') {
+                audioPlayer.currentTime = (percent / 100) * audioPlayer.duration;
+            } else if (track.type === 'youtube') {
+                ytPlayer.seekTo((percent / 100) * ytPlayer.getDuration(), true);
+            }
+        });
+
+        volumeSlider.addEventListener('input', (e) => {
+            const val = e.target.value;
+            audioPlayer.volume = val / 100;
+            if (isYouTubeReady && ytPlayer.setVolume) ytPlayer.setVolume(val);
+        });
+
+        btnPlay.addEventListener('click', togglePlay);
+        btnNext.addEventListener('click', playNext);
+        btnPrev.addEventListener('click', playPrev);
+
+        // --- 파일 및 링크 추가 ---
+        fileInput.addEventListener('change', (e) => {
+            const files = Array.from(e.target.files);
+            if (files.length === 0) return;
+            files.forEach(file => {
+                playlist.push({
+                    type: 'file',
+                    title: file.name.replace(/\.[^/.]+$/, ""),
+                    file: file,
+                    id: Date.now() + Math.random()
+                });
+            });
+            renderPlaylist();
+            alert(`${files.length}곡 추가되었습니다.`);
+            if (playlist.length === files.length) loadTrack(0);
+            switchTab('playlist');
+        });
+
+        btnAddYoutube.addEventListener('click', () => {
+            const url = youtubeInput.value.trim();
+            if (!url) return;
+            const videoId = extractVideoID(url);
+            if (!videoId) {
+                alert("유효한 유튜브 URL이 아닙니다.");
+                return;
+            }
+            playlist.push({
+                type: 'youtube',
+                title: `YouTube Track (${videoId})`, // 초기 제목
+                id: videoId
+            });
+            youtubeInput.value = '';
+            renderPlaylist();
+            if (playlist.length === 1) loadTrack(0);
+            switchTab('playlist');
+        });
+
+        function extractVideoID(url) {
+            const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+            const match = url.match(regExp);
+            return (match && match[2].length === 11) ? match[2] : null;
+        }
+
+        function renderPlaylist() {
+            playlistUl.innerHTML = '';
+            if (playlist.length === 0) {
+                playlistUl.innerHTML = `
+                    <div class="flex flex-col items-center justify-center h-full text-gray-300 min-h-[300px]">
+                        <div class="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mb-4">
+                            <i class="fas fa-music text-3xl opacity-30"></i>
+                        </div>
+                        <p class="text-sm">재생목록이 비어있습니다.</p>
+                        <button onclick="switchTab('add')" class="mt-3 px-4 py-2 bg-emerald-50 text-emerald-600 rounded-full text-xs font-bold hover:bg-emerald-100 transition">
+                            곡 추가하러 가기
+                        </button>
+                    </div>`;
+                return;
+            }
+
+            playlist.forEach((track, index) => {
+                const li = document.createElement('li');
+                const isActive = index === currentIndex;
+                
+                const bgClass = isActive ? 'bg-emerald-50' : 'hover:bg-gray-50';
+                const textClass = isActive ? 'text-emerald-700 font-bold' : 'text-gray-700';
+                const iconColor = track.type === 'youtube' ? 'text-red-500' : 'text-emerald-500';
+
+                li.className = `p-4 flex items-center justify-between cursor-pointer transition ${bgClass} group`;
+                li.onclick = () => { loadTrack(index); playTrack(); };
+
+                li.innerHTML = `
+                    <div class="flex items-center gap-4 overflow-hidden w-full">
+                        <span class="text-xs w-5 text-center font-mono ${isActive ? 'text-emerald-600' : 'text-gray-400'}">${index + 1}</span>
+                        
+                        <div class="w-10 h-10 rounded-lg flex items-center justify-center bg-white shadow-sm border border-gray-100 flex-shrink-0 group-hover:scale-105 transition">
+                            <i class="${track.type === 'youtube' ? 'fab fa-youtube' : 'fas fa-music'} ${iconColor}"></i>
+                        </div>
+                        
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm truncate ${textClass}">${track.title}</p>
+                            <div class="flex items-center gap-2">
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-400 ${isActive ? 'bg-emerald-100 text-emerald-600' : ''}">${track.type === 'youtube' ? 'YouTube' : 'FILE'}</span>
+                            </div>
+                        </div>
+
+                        ${isActive && isPlaying ? `
+                        <div class="flex gap-0.5 h-3 items-end">
+                            <div class="w-0.5 bg-emerald-400 animate-[bounce_1s_infinite]"></div>
+                            <div class="w-0.5 bg-emerald-400 animate-[bounce_1.2s_infinite]"></div>
+                            <div class="w-0.5 bg-emerald-400 animate-[bounce_0.8s_infinite]"></div>
+                        </div>` : ''}
+                    </div>
+                `;
+                playlistUl.appendChild(li);
+            });
+        }
+
+        function updatePlayButton() {
+            btnPlay.innerHTML = isPlaying ? '<i class="fas fa-pause fa-lg"></i>' : '<i class="fas fa-play fa-lg pl-1"></i>';
+        }
+
+        window.switchTab = function(tabName) {
+            const tabAdd = document.getElementById('tab-add');
+            const tabList = document.getElementById('tab-playlist');
+            const btnList = document.getElementById('tab-btn-playlist');
+            const btnAdd = document.getElementById('tab-btn-add');
+
+            if (tabName === 'playlist') {
+                tabList.classList.remove('hidden');
+                tabAdd.classList.add('hidden');
+                
+                btnList.className = "flex-1 py-4 text-sm font-bold text-emerald-600 border-b-2 border-emerald-500 bg-emerald-50/30 transition hover:bg-emerald-50";
+                btnAdd.className = "flex-1 py-4 text-sm font-medium text-gray-400 hover:text-gray-600 transition hover:bg-gray-50";
+            } else {
+                tabList.classList.add('hidden');
+                tabAdd.classList.remove('hidden');
+                
+                btnList.className = "flex-1 py-4 text-sm font-medium text-gray-400 hover:text-gray-600 transition hover:bg-gray-50";
+                btnAdd.className = "flex-1 py-4 text-sm font-bold text-emerald-600 border-b-2 border-emerald-500 bg-emerald-50/30 transition hover:bg-emerald-50";
+            }
+        }
+    </script>
+</body>
+</html>
